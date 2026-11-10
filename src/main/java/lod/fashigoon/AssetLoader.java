@@ -1,6 +1,5 @@
 package lod.fashigoon;
 
-import legend.core.Tuple;
 import legend.core.gpu.Bpp;
 import legend.core.renderer.Obj;
 import legend.core.renderer.PolyBuilder;
@@ -8,14 +7,10 @@ import legend.core.renderer.Texture;
 import legend.core.renderer.TextureDataFormat;
 import legend.core.renderer.Translucency;
 import legend.core.renderer.VertexOrder;
-import org.apache.commons.lang3.tuple.Triple;
 import org.joml.Vector4f;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.assimp.AIColor4D;
 import org.lwjgl.assimp.AIFace;
 import org.lwjgl.assimp.AIMaterial;
-import org.lwjgl.assimp.AIMaterialProperty;
 import org.lwjgl.assimp.AIMesh;
 import org.lwjgl.assimp.AIMetaData;
 import org.lwjgl.assimp.AINode;
@@ -28,13 +23,11 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 
-import static org.lwjgl.opengl.GL11C.GL_TRIANGLES;
 import static org.lwjgl.stb.STBImage.stbi_failure_reason;
 import static org.lwjgl.stb.STBImage.stbi_image_free;
 import static org.lwjgl.stb.STBImage.stbi_load_from_memory;
@@ -61,7 +54,7 @@ public class AssetLoader {
         final IntBuffer h = stack.mallocInt(1);
         final IntBuffer comp = stack.mallocInt(1);
 
-        final ByteBuffer data = stbi_load_from_memory(imageBuffer, w, h, comp, 3);
+        final ByteBuffer data = stbi_load_from_memory(imageBuffer, w, h, comp, 4);
         if(data == null) {
           throw new RuntimeException("Failed to load image: " + stbi_failure_reason());
         }
@@ -70,7 +63,7 @@ public class AssetLoader {
           Texture.create(path.toString(),
             textureBuilder -> {
             textureBuilder.data(data, w.get(0), h.get(0));
-            textureBuilder.dataFormat(TextureDataFormat.RGB);
+            textureBuilder.dataFormat(TextureDataFormat.RGBA);
           })
         );
 
@@ -95,6 +88,7 @@ public class AssetLoader {
           0,
           alphaModeStr
         );
+
         if(result == Assimp.aiReturn_SUCCESS && !alphaModeStr.dataString().equals("OPAQUE")) {
           material.translucent = true;
         }
@@ -124,7 +118,7 @@ public class AssetLoader {
         builder.bpp(Bpp.BITS_24);
       }
       if(materials.get(materialIndex).translucent) {
-        builder.translucency(Translucency.B_PLUS_F);
+        builder.translucency(Translucency.HALF_B_PLUS_HALF_F);
       }
 
       final AIFace.Buffer faces = mesh.mFaces();
@@ -146,10 +140,10 @@ public class AssetLoader {
           builder.normal(normal.x(), normal.y(), normal.z());
           if(vertexColours == null) {
             final Vector4f colour = materials.get(mesh.mMaterialIndex()).colour;
-            builder.rgb(colour.x, colour.y , colour.z);
+            builder.rgb(colour.x, colour.y, colour.z);
           } else {
             final AIColor4D colour = vertexColours.get(vertexIndex);
-            builder.rgb(colour.r() * 2.0f, colour.g() * 2.0f, colour.b() * 2.0f);
+            builder.rgb(colour.r(), colour.g(), colour.b());
           }
           if(!materials.get(materialIndex).textureIndices.isEmpty()) {
             builder.uv(uv.x(), 1.0f - uv.y());
@@ -162,50 +156,35 @@ public class AssetLoader {
 
     final AINode root = scene.mRootNode();
     final int nodeCount = root.mNumChildren();
-    if(nodeCount == 0) {
-      // There is a single node
+    int nodeIndex = 0;
+    do {
+      final AINode currentNode = nodeCount == 0 ? root : AINode.create(root.mChildren().get(nodeIndex));
       final Model model = new Model();
 
-      final HashMap<String, Object> nodeExtras = this.getNodeExtras(root);
+      final HashMap<String, Object> nodeExtras = this.getNodeExtras(currentNode);
       model.attachmentInfoStruct = new AttachmentInfoStruct((int)(long)nodeExtras.get("attachment"), (boolean)nodeExtras.getOrDefault("replacement", false));
 
-      final ArrayList<Tuple<Obj, Integer>> meshList = new ArrayList<>();
-      for(int meshIndex = 0; meshIndex < root.mNumMeshes(); meshIndex++) {
-        final int sceneMeshIndex = root.mMeshes().get(meshIndex);
-        final int meshTextureIndex;
-        if(!materials.get(meshMaterialIndices.get(sceneMeshIndex)).textureIndices.isEmpty()) {
-          meshTextureIndex = materials.get(meshMaterialIndices.get(sceneMeshIndex)).textureIndices.getFirst();
-        } else {
-          meshTextureIndex = -1;
+      final ArrayList<Renderable> renderables = new ArrayList<>();
+      for(int meshIndex = 0; meshIndex < currentNode.mNumMeshes(); meshIndex++) {
+        final int sceneMeshIndex = currentNode.mMeshes().get(meshIndex);
+        final AssetLoader.Material material = materials.get(meshMaterialIndices.get(sceneMeshIndex));
+        int meshTextureIndex = -1;
+        float meshAlpha = 1.0f;
+        boolean translucent = false;
+
+        if(material != null) {
+          meshTextureIndex = material.textureIndices.isEmpty() ? -1 : material.textureIndices.getFirst();
+          meshAlpha = material.colour.w;
+          translucent = material.translucent;
         }
-        meshList.add(new Tuple<>(meshes.get(sceneMeshIndex), meshTextureIndex));
+
+        renderables.add(new Renderable(meshes.get(sceneMeshIndex), meshTextureIndex, translucent, meshAlpha));
       }
-      model.mesh = meshList;
+      model.renderables = renderables;
       models.add(model);
-    } else {
-      // Multiple nodes, skip root node and walk children
-      for(int nodeIndex = 0; nodeIndex < root.mNumChildren(); nodeIndex++) {
-        final AINode childNode = AINode.create(root.mChildren().get(nodeIndex));
-        final Model model = new Model();
 
-        final HashMap<String, Object> nodeExtras = this.getNodeExtras(childNode);
-        model.attachmentInfoStruct = new AttachmentInfoStruct((int)(long)nodeExtras.get("attachment"), (boolean)nodeExtras.getOrDefault("replacement", false));
-
-        final ArrayList<Tuple<Obj, Integer>> meshList = new ArrayList<>();
-        for(int meshIndex = 0; meshIndex < childNode.mNumMeshes(); meshIndex++) {
-          final int sceneMeshIndex = childNode.mMeshes().get(meshIndex);
-          final int meshTextureIndex;
-          if(!materials.get(meshMaterialIndices.get(sceneMeshIndex)).textureIndices.isEmpty()) {
-            meshTextureIndex = materials.get(meshMaterialIndices.get(sceneMeshIndex)).textureIndices.getFirst();
-          } else {
-            meshTextureIndex = -1;
-          }
-          meshList.add(new Tuple<>(meshes.get(sceneMeshIndex), meshTextureIndex));
-        }
-        model.mesh = meshList;
-        models.add(model);
-      }
-    }
+      nodeIndex++;
+    } while(nodeIndex < nodeCount);
 
     Assimp.aiReleaseImport(scene);
 

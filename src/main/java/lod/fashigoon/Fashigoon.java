@@ -48,6 +48,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 
@@ -211,6 +212,11 @@ public class Fashigoon {
     final File[] collections = base.toFile().listFiles();
     for(final File collectionRoot : Objects.requireNonNull(collections)) {
       final String collectionName = collectionRoot.getName();
+
+      if(!collectionRoot.isDirectory()) {
+        LOGGER.info("Found invalid collection: %s, skipping" , collectionName);
+        continue;
+      }
       LOGGER.info("Found collection: %s" , collectionName);
 
       final Path csvPath = collectionRoot.toPath().resolve("config.csv");
@@ -278,23 +284,23 @@ public class Fashigoon {
 
   @EventListener
   public void onScriptLifecycle(final ScriptLifecycleEvent event) {
-    this.scenes.values().forEach(characterScenes -> {
-      characterScenes.forEach(scene -> {
+    final Iterator<ArrayList<Scene>> characterScenes = this.scenes.values().iterator();
+    while(characterScenes.hasNext()) {
+      final Iterator<Scene> scenes = characterScenes.next().iterator();
+      while(scenes.hasNext()) {
+        final Scene scene = scenes.next();
         if(scene.getScriptStateIndex() == event.scriptIndex) {
           if(event.getLifecycle() == ScriptLifecycleEvent.Lifecycle.POST_RENDER_CALLBACK) {
             scene.render();
           } else if(event.getLifecycle() == ScriptLifecycleEvent.Lifecycle.PRE_DEALLOCATE) {
             scene.unload();
+            scenes.remove();
+            if(!scenes.hasNext()) {
+              characterScenes.remove();
+            }
           }
         }
-      });
-    });
-  }
-
-  @EventListener
-  public void engineStateChangedHandler(final EngineStateChangeEvent event) {
-    if(event.oldEngineState == LodEngineStateTypes.BATTLE.get()) {
-      this.scenes.clear();
+      }
     }
   }
 

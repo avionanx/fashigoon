@@ -1,15 +1,21 @@
 package lod.fashigoon;
 
+import legend.core.MathHelper;
 import legend.core.renderer.QueuedModelStandard;
 import legend.core.gte.MV;
 import legend.core.renderer.Texture;
+import legend.core.renderer.Translucency;
+import legend.game.combat.Battle;
 import legend.game.types.Model124;
+import org.joml.Matrix3f;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 
 import static legend.core.GameEngine.GTE;
 import static legend.core.GameEngine.RENDERER;
 import static legend.core.GameEngine.SCRIPTS;
+import static legend.game.EngineStates.currentEngineState_8004dd04;
 import static legend.game.Graphics.GsGetLw;
 import static legend.game.Graphics.GsSetLightMatrix;
 import static legend.game.Graphics.lightColourMatrix_800c3508;
@@ -61,24 +67,30 @@ public class Scene {
         .scale(1000)
       ;
 
-      entry.mesh.forEach(meshEntry -> {
-        final var queuedModel = RENDERER.queueModel(meshEntry.a(), lw, QueuedModelStandard.class)
+      entry.renderables.forEach(meshEntry -> {
+        final var queuedModel = RENDERER.queueModel(meshEntry.obj(), lw, QueuedModelStandard.class)
           .depthOffset(this.parent.zOffset_a0)
           .lightDirection(lightDirectionMatrix_800c34e8)
           .lightColour(lightColourMatrix_800c3508)
           .backgroundColour(GTE.backgroundColour)
           ;
 
-        if(meshEntry.b() != -1) {
-          queuedModel.texture(this.textures.get(meshEntry.b()));
-          queuedModel.useTextureAlpha();
+        if(meshEntry.textureIndex() != -1) {
+          queuedModel.texture(this.textures.get(meshEntry.textureIndex()));
+          if(meshEntry.translucent()) {
+            queuedModel.useTextureAlpha();
+          }
+        }
+
+        if(meshEntry.translucent()) {
+          queuedModel.alpha(meshEntry.alpha());
         }
       });
     }
   };
 
   public void unload() {
-    this.model.forEach(entry -> entry.mesh.forEach(meshEntry -> meshEntry.a().delete()));
+    this.model.forEach(entry -> entry.renderables.forEach(meshEntry -> meshEntry.obj().delete()));
     this.textures.forEach(Texture::delete);
   }
 

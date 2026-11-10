@@ -6,7 +6,7 @@ import legend.core.renderer.Obj;
 import java.util.ArrayList;
 
 public class Model {
-  public ArrayList<Tuple<Obj, Integer>> mesh;
+  public ArrayList<Renderable> renderables;
   public AttachmentInfoStruct attachmentInfoStruct;
 
   public Model() {

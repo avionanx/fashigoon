@@ -20,6 +20,8 @@
 
 You can find some collections made by me at [here!](https://github.com/avionanx/Icarus-Collections)
 
+Altergoon collection is available at [here](https://github.com/EpicGarlicFarmer/Altergoon-Conversion-Fashigoon) - Credits to Emerald Dragoon & Wall Crash
+
 ### Creating Collections:
 
 Before you read text below, fashigoon has a default **standard** collection which you can inspect on how a collection is configured
